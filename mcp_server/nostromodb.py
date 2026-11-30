@@ -7,8 +7,26 @@ import logging
 import click
 import subprocess
 
-from instructions import get_instructions
-
+SERVER_INSTRUCTIONS = """
+Instructions for using NostromoDB:
+* Run queries one at a time.
+* End each query with a semicolon.
+* Use 240s timeout as some of the queries may take longer than the default timeout.
+* Specific features of NostromoDB:
+    * Nostromodb is schemaless. In order to create a table (or a temporary table) simply use "create table t" or "create temporary table t", without supplying a schema.
+    * Fields need to be fully qualified (e.g. table.field) if two or more tables or views are present.
+    * Insert-values statement inserts jsons like this: "insert into T values ({'a': 0}, {'b': 1});"
+    * NostromoDB is case-sensitive when comparing strings (including using "Like"). Apply "lower" or "upper" functions for case-insensitive operations.
+    * Use "LIKE '%keyword%' to search for a keyword instead of "LIKE '%(keyword)'".
+    * Use '%' to compute integer modulus.
+    * Use the "hash" function which takes a single parameter to compute the hash of a field.
+    * Use "year" function to extract a year from a string date field.
+    * Do not use aliases which may be SQL keywords, such as "by", "group", etc. Use "by_1" as alias for example.
+    * You can use stddev_pop(), stddev_samp(), var_pop() and var_samp() aggregation functions.
+* NostromoDB does not currently support:
+    * Indexes.
+    * Window functions.
+"""
 
 logger = logging.getLogger("mcp_server_nostromodb")
 logging.basicConfig(level=logging.INFO, format="[nostromodb] %(levelname)s - %(message)s")
@@ -30,10 +48,8 @@ logging.basicConfig(level=logging.INFO, format="[nostromodb] %(levelname)s - %(m
     help="If true, use nostromodb docker image, otherwise use local installation (via .deb package)",
 )
 def main(db_path: str, read_only: bool, use_docker: bool):
-    instructions = get_instructions(read_only=read_only, db_path=db_path)
-
     # Initialize and run the server
-    mcp = FastMCP(name="mcp-server-nostromodb", instructions=instructions)
+    mcp = FastMCP(name="mcp-server-nostromodb")
 
     if use_docker:
         common_options = ['docker', 'run', '--ulimit', 'nofile=65535:65535']
@@ -51,7 +67,7 @@ def main(db_path: str, read_only: bool, use_docker: bool):
 
     if read_only:
         common_options.append("--read_only")
-    print("Started sever with options: ", common_options)
+    print("Started server with options: ", common_options)
 
     @mcp.tool()
     def execute_query_tool(sql: str) -> str:
@@ -64,6 +80,24 @@ def main(db_path: str, read_only: bool, use_docker: bool):
            Returns:
                JSON string with query results
 
+           Instructions for using NostromoDB:
+               * Run queries one at a time.
+               * End each query with a semicolon.
+               * Use 240s timeout as some of the queries may take longer than the default timeout.
+               * Specific features of NostromoDB:
+                   ** Nostromodb is schemaless. In order to create a table (or a temporary table) simply use "create table t" or "create temporary table t", without supplying a schema.
+                   ** Fields need to be fully qualified (e.g. table.field) if two or more tables or views are present.
+                   ** Insert-values statement inserts jsons like this: "insert into T values ({'a': 0}, {'b': 1});"
+                   ** NostromoDB is case-sensitive when comparing strings (including using "Like"). Apply "lower" or "upper" functions for case-insensitive operations.
+                   ** Use "LIKE '%keyword%' to search for a keyword instead of "LIKE '%(keyword)'".
+                   ** Use '%' to compute integer modulus.
+                   ** Use the "hash" function which takes a single parameter to compute the hash of a field.
+                   ** Use "year" function to extract a year from a string date field.
+                   ** Do not use aliases which may be SQL keywords, such as "by", "group", etc. Use "by_1" as alias for example.
+                   ** You can use stddev_pop(), stddev_samp(), var_pop() and var_samp() aggregation functions.
+               * NostromoDB does not currently support:
+                   ** Indexes.
+                   ** Window functions.
            """
 
         options = common_options.copy()
