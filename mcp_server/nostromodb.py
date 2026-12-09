@@ -2,6 +2,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from pathlib import Path
 
+import asyncio
 import json
 import logging
 import click
@@ -9,10 +10,9 @@ import subprocess
 
 SERVER_INSTRUCTIONS = """
 Instructions for using NostromoDB:
-* Run queries one at a time.
 * End each query with a semicolon.
 * Use 240s timeout as some of the queries may take longer than the default timeout.
-* Specific features of NostromoDB:
+* Distinguishing features:
     * Nostromodb is schemaless. In order to create a table (or a temporary table) simply use "create table t" or "create temporary table t", without supplying a schema.
     * Fields need to be fully qualified (e.g. table.field) if two or more tables or views are present.
     * Insert-values statement inserts jsons like this: "insert into T values ({'a': 0}, {'b': 1});"
@@ -23,7 +23,7 @@ Instructions for using NostromoDB:
     * Use "year" function to extract a year from a string date field.
     * Do not use aliases which may be SQL keywords, such as "by", "group", etc. Use "by_1" as alias for example.
     * You can use stddev_pop(), stddev_samp(), var_pop() and var_samp() aggregation functions.
-* NostromoDB does not currently support:
+* Not currently supported:
     * Indexes.
     * Window functions.
 """
@@ -50,6 +50,7 @@ logging.basicConfig(level=logging.INFO, format="[nostromodb] %(levelname)s - %(m
 def main(db_path: str, read_only: bool, use_docker: bool):
     # Initialize and run the server
     mcp = FastMCP(name="mcp-server-nostromodb")
+    execution_lock = asyncio.Lock()
 
     if use_docker:
         common_options = ['docker', 'run', '--ulimit', 'nofile=65535:65535']
@@ -70,7 +71,7 @@ def main(db_path: str, read_only: bool, use_docker: bool):
     print("Started server with options: ", common_options)
 
     @mcp.tool()
-    def execute_query_tool(sql: str) -> str:
+    async def execute_query_tool(sql: str) -> str:
         """
            Execute a SQL query on the NostromoDB database.
 
@@ -104,11 +105,12 @@ def main(db_path: str, read_only: bool, use_docker: bool):
         options.extend(["--c", sql])
         #print("Running sql query with", options)
 
-        result = subprocess.run(options, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        return result.stdout
+        async with execution_lock:
+            result = subprocess.run(options, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            return result.stdout
 
     @mcp.tool()
-    def list_tables_tool() -> str:
+    async def list_tables_tool() -> str:
         """
             List all tables in the current database with their comments.
         """
@@ -117,11 +119,12 @@ def main(db_path: str, read_only: bool, use_docker: bool):
         options.extend(["--c", "pragma show_tables();"])
         #print("Listing tables with", options)
 
-        result = subprocess.run(options, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        return result.stdout
+        async with execution_lock:
+            result = subprocess.run(options, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            return result.stdout
 
     @mcp.tool()
-    def list_columns_tool(table: str) -> str:
+    async def list_columns_tool(table: str) -> str:
         """
         List all columns of a table or view with their types and comments.
         """
@@ -130,8 +133,9 @@ def main(db_path: str, read_only: bool, use_docker: bool):
         options.extend(["--c", f"select concat_arr(*, '.') from unpack(pragma_approx_columns('{table}'));"])
         #print("Listing columns with", options)
 
-        result = subprocess.run(options, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        return result.stdout
+        async with execution_lock:
+            result = subprocess.run(options, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            return result.stdout
 
     mcp.run(transport="stdio")
 
