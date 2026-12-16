@@ -188,10 +188,7 @@ def main(db_path: str, read_only: bool, use_docker: bool):
         logger.info("Listing columns")
 
         async with execution_lock:
-            proc.stdin.write(
-                f"select concat_arr(*, '.') from unpack(pragma_approx_columns('"
-                f"{table}'));\n",
-            )
+            proc.stdin.write(f"pragma approx_columns('{table}');\n")
             proc.stdin.flush()
 
             logger.info("Waiting for response...")
